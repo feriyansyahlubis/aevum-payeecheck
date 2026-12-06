@@ -51,8 +51,8 @@ this challenge, so the mapping lives in our own contract).
 ## Contracts (deployed on Aevum testnet 44005)
 
 > Status 7 Dec 2026: contracts are built and fully tested locally (see below).
-> Testnet deployment is **pending a testnet wallet + faucet claim** — see
-> [STATUS.md](../STATUS.md). Fill the addresses here once deployed.
+> Testnet deployment is **pending a testnet wallet + faucet claim** (see the
+> event STATUS.md in the build workspace). Fill the addresses here once deployed.
 
 | Contract | Address | Explorer |
 |---|---|---|
