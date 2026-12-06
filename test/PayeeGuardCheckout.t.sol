@@ -51,7 +51,7 @@ contract PayeeGuardCheckoutTest is Test {
             )
         );
         bytes32 structHash =
-            keccak256(abi.encode(registry.REGISTER_TYPEHASH(), keccak256(bytes(name)), owner));
+            keccak256(abi.encode(registry.REGISTER_TYPEHASH(), keccak256(bytes(name)), owner, registry.nonces(owner)));
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator, structHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
         return abi.encodePacked(r, s, v);
@@ -94,7 +94,7 @@ contract PayeeGuardCheckoutTest is Test {
         assertEq(token.balanceOf(address(checkout)), 10e6);
         assertEq(token.balanceOf(bob), 0);
         bytes32 escrowId = checkout.escrowIdFor(alice, bob, keccak256("p1"));
-        (address payer, address payee, uint256 amount,, PayeeGuardCheckout.EscrowStatus status) =
+        (address payer, address payee, uint256 amount,,, PayeeGuardCheckout.EscrowStatus status) =
             checkout.escrows(escrowId);
         assertEq(payer, alice);
         assertEq(payee, bob);
@@ -200,7 +200,7 @@ contract PayeeGuardCheckoutTest is Test {
     function test_gaslessPayToAllowlistedPayee() public {
         checkout.setAllowlisted(bob, true);
         bytes32 paymentId = keccak256("gasless-1");
-        bytes32 nonce = checkout.authorizationNonce(paymentId);
+        bytes32 nonce = checkout.authorizationNonce(alice, bob, paymentId);
         (uint8 v, bytes32 r, bytes32 s) = _signReceive(
             alicePk, alice, address(checkout), 25e6, 0, block.timestamp + 1 hours, nonce
         );
@@ -215,7 +215,7 @@ contract PayeeGuardCheckoutTest is Test {
 
     function test_gaslessPayFirstTimeGoesToEscrow() public {
         bytes32 paymentId = keccak256("gasless-2");
-        bytes32 nonce = checkout.authorizationNonce(paymentId);
+        bytes32 nonce = checkout.authorizationNonce(alice, carol, paymentId);
         (uint8 v, bytes32 r, bytes32 s) = _signReceive(
             alicePk, alice, address(checkout), 25e6, 0, block.timestamp + 1 hours, nonce
         );
@@ -230,7 +230,7 @@ contract PayeeGuardCheckoutTest is Test {
     function test_gaslessReplayFails() public {
         checkout.setAllowlisted(bob, true);
         bytes32 paymentId = keccak256("gasless-3");
-        bytes32 nonce = checkout.authorizationNonce(paymentId);
+        bytes32 nonce = checkout.authorizationNonce(alice, bob, paymentId);
         (uint8 v, bytes32 r, bytes32 s) = _signReceive(
             alicePk, alice, address(checkout), 25e6, 0, block.timestamp + 1 hours, nonce
         );

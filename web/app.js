@@ -14,14 +14,15 @@ const REGISTRY_ABI = [
   "function resolve(string name) view returns (address payee, bool verified, bool exists)",
   "function suggest(string name) view returns (string[])",
   "function register(string name, address owner, bytes signature)",
+  "function nonces(address owner) view returns (uint256)",
   "function ownerOf(string name) view returns (address)",
 ];
 const CHECKOUT_ABI = [
   "function payByName(string name, uint256 amount, bytes32 paymentId)",
   "function payByNameWithAuthorization(string name, address from, uint256 amount, bytes32 paymentId, uint256 validAfter, uint256 validBefore, uint8 v, bytes32 r, bytes32 s)",
-  "function authorizationNonce(bytes32 paymentId) view returns (bytes32)",
+  "function authorizationNonce(address from, address payee, bytes32 paymentId) view returns (bytes32)",
   "function escrowIdFor(address payer, address payee, bytes32 paymentId) pure returns (bytes32)",
-  "function escrows(bytes32 escrowId) view returns (address payer, address payee, uint256 amount, uint64 createdAt, uint8 status)",
+  "function escrows(bytes32 escrowId) view returns (address payer, address payee, uint256 amount, uint64 createdAt, uint64 day, uint8 status)",
   "function releaseEscrow(bytes32 escrowId)",
   "function refundEscrow(bytes32 escrowId)",
   "function maxPerTx() view returns (uint256)",
@@ -122,11 +123,16 @@ async function checkName() {
           : "");
       log(`Check "${name}": NOT FOUND` + (hints.length ? ` (did you mean ${hints.join(", ")})` : ""));
     } else {
+      // Payee info card (query-address-info principle, on Aevum): show who
+      // this name resolves to + their tUSD8 balance before any payment.
+      // A registered name with zero balance / no history deserves extra care.
+      const balance = await token.balanceOf(payee);
       out.innerHTML =
         `<span class="badge ${verified ? "ok" : "warn"}">${verified ? "VERIFIED" : "REGISTERED — NOT VERIFIED"}</span><br>` +
-        `<span class="muted">Address: <code>${payee}</code></span>` +
+        `<span class="muted">Address: <code>${payee}</code></span><br>` +
+        `<span class="muted">tUSD8 balance: <b>${fmt(balance)}</b></span>` +
         (verified ? "" : `<br><span class="muted">First payment to this payee will be held in escrow until you release it.</span>`);
-      log(`Check "${name}": ${payee} verified=${verified}`);
+      log(`Check "${name}": ${payee} verified=${verified} balance=${fmt(balance)} tUSD8`);
     }
   } catch (e) {
     out.innerHTML = `<span class="badge bad">ERROR</span> <span class="muted">${esc(e?.message ?? e)}</span>`;
@@ -139,8 +145,14 @@ async function registerName() {
   if (!name) return;
   try {
     const domain = { name: "PayeeRegistry", version: "1", chainId: CFG.chainId, verifyingContract: CFG.registryAddress };
-    const types = { RegisterName: [{ name: "name", type: "string" }, { name: "owner", type: "address" }] };
-    const signature = await signer.signTypedData(domain, types, { name, owner: account });
+    // Registration signatures are single-use: the struct commits to the
+    // owner's current nonce (see PayeeRegistry.nonces), so a revoked name
+    // cannot be re-listed by replaying an old signature.
+    const types = { RegisterName: [
+      { name: "name", type: "string" }, { name: "owner", type: "address" }, { name: "nonce", type: "uint256" },
+    ] };
+    const nonce = await registry.nonces(account);
+    const signature = await signer.signTypedData(domain, types, { name, owner: account, nonce });
     const tx = await registry.connect(signer).register(name, account, signature, { type: 0 });
     log("Register tx sent: " + tx.hash);
     await tx.wait();
@@ -176,9 +188,14 @@ async function pay(gasless) {
       out.innerHTML = `Payment submitted: ${txLink(tx.hash)}<br><span class="muted">First payment to a new payee is escrowed — see section 4 to release it.</span>`;
     } else {
       if (!CFG.relayerUrl) return alert("Gasless relay is not configured (set relayerUrl in web/config.js).");
+      // Resolve the name FIRST: the EIP-3009 nonce is bound to the resolved
+      // payee address, so the relayer cannot substitute another payee.
+      // (PayeeGuardCheckout.authorizationNonce(from, payee, paymentId).)
+      const [payee, , exists] = await registry.resolve(name);
+      if (!exists) return alert(`Payee "${name}" is not registered — refusing to sign a gasless payment.`);
       const validAfter = 0;
       const validBefore = Math.floor(Date.now() / 1000) + 3600;
-      const nonce = await checkout.authorizationNonce(paymentId);
+      const nonce = await checkout.authorizationNonce(account, payee, paymentId);
       const domain = { name: "tUSD8", version: "2", chainId: CFG.chainId, verifyingContract: CFG.tusd8Address };
       const types = { ReceiveWithAuthorization: [
         { name: "from", type: "address" }, { name: "to", type: "address" },

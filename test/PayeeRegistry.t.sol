@@ -31,7 +31,7 @@ contract PayeeRegistryTest is Test {
             )
         );
         bytes32 structHash = keccak256(
-            abi.encode(registry.REGISTER_TYPEHASH(), keccak256(bytes(name)), owner)
+            abi.encode(registry.REGISTER_TYPEHASH(), keccak256(bytes(name)), owner, registry.nonces(owner))
         );
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator, structHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
@@ -102,7 +102,7 @@ contract PayeeRegistryTest is Test {
         registry.register("acme-pa", bob, sigShort);
     }
 
-    function test_registerAllowsDistanceTwo() public {
+    function test_registerAllowsDistantName() public {
         registry.register("acme-pay", alice, _signRegister(alicePk, "acme-pay", alice));
         registry.register("acme-corp", bob, _signRegister(bobPk, "acme-corp", bob));
         assertEq(registry.ownerOf("acme-corp"), bob);

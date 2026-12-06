@@ -21,7 +21,13 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 ///         frontend additionally warns on distance-2 near-misses via `suggest`.
 contract PayeeRegistry is EIP712, Ownable {
     bytes32 public constant REGISTER_TYPEHASH =
-        keccak256("RegisterName(string name,address owner)");
+        keccak256("RegisterName(string name,address owner,uint256 nonce)");
+
+    /// @notice Per-owner registration nonce. The signed struct commits to the
+    ///         owner's current nonce, so a registration signature is single-use:
+    ///         after a name is revoked (by its owner or by the admin), replaying
+    ///         the old, publicly visible signature cannot re-list the name —
+    ///         only a fresh signature from the owner can register again.
 
     struct Payee {
         address owner;
@@ -32,6 +38,7 @@ contract PayeeRegistry is EIP712, Ownable {
     mapping(string name => Payee) private _payees;
     mapping(string skeleton => string name) private _bySkeleton;
     mapping(address owner => string name) private _primaryName;
+    mapping(address owner => uint256) public nonces;
     string[] private _names;
 
     event NameRegistered(string indexed name, address indexed owner);
@@ -50,12 +57,15 @@ contract PayeeRegistry is EIP712, Ownable {
 
     /// @notice Register `name` for `owner`. Anyone may submit the transaction
     ///         (relayer-friendly), but the EIP-712 signature must come from `owner`
-    ///         over (name, owner), so only the address itself can claim its name.
+    ///         over (name, owner, nonce), so only the address itself can claim its
+    ///         name — and each signature works exactly once.
     function register(string calldata name, address owner, bytes calldata signature) external {
         if (!_validName(name)) revert InvalidName();
         if (_payees[name].owner != address(0)) revert NameTaken();
         if (owner == address(0)) revert BadSignature();
-        if (_recoverRegisterSigner(name, owner, signature) != owner) revert BadSignature();
+        uint256 nonce = nonces[owner];
+        if (_recoverRegisterSigner(name, owner, nonce, signature) != owner) revert BadSignature();
+        nonces[owner] = nonce + 1;
 
         string memory skeleton = _skeleton(name);
         string memory clash = _bySkeleton[skeleton];
@@ -142,13 +152,14 @@ contract PayeeRegistry is EIP712, Ownable {
 
     // ---- internal ----
 
-    function _recoverRegisterSigner(string calldata name, address owner, bytes calldata signature)
-        internal
-        view
-        returns (address)
-    {
+    function _recoverRegisterSigner(
+        string calldata name,
+        address owner,
+        uint256 nonce,
+        bytes calldata signature
+    ) internal view returns (address) {
         bytes32 structHash = keccak256(
-            abi.encode(REGISTER_TYPEHASH, keccak256(bytes(name)), owner)
+            abi.encode(REGISTER_TYPEHASH, keccak256(bytes(name)), owner, nonce)
         );
         (address signer,,) = ECDSA.tryRecover(_hashTypedDataV4(structHash), signature);
         return signer;

@@ -19,10 +19,16 @@ gasless via EIP-3009 + a relayer, so the payer needs no tQDAY.
 Stablecoin payments fail silently in one specific way: you paste the wrong
 address. Address poisoning, clipboard hijackers and look-alike merchant names
 ("acme-pay" vs "acme_pay") all exploit the fact that a raw hex address carries
-no identity. Existing Aevum entries cluster on invoices, escrow and netting —
-nobody built the Confirmation-of-Payee layer the starter-kit docs themselves
-call out (QDay's ERC-8004 registry is still internal testing and not open for
-this challenge, so the mapping lives in our own contract).
+no identity. Existing Aevum entries cluster on invoices, escrow and netting. The
+starter-kit docs call out a Confirmation-of-Payee layer (QDay's ERC-8004
+registry is still internal testing and not open for this challenge, so the
+mapping lives in our own contract) — and we are not the only entry that
+built it: Parapet (since 18 Nov 2026) built CoP for agent vaults, and
+Aevum Pay V4 (5 Dec 2026) added CoP to its invoice flow. What is different
+here: our typosquat guard is ENFORCED at payment time (Levenshtein ≤ 1
+reverts the registration, unknown names revert the payment), and our
+first-payment escrow protects HUMAN payers — see COMPARISON.md for the
+honest head-to-head.
 
 ## How it works
 
@@ -130,13 +136,20 @@ Judging-criteria mapping: [JUDGING.md](JUDGING.md).
 - **First-payment fraud** — first payment to a new payee is escrowed; the payer
   releases or refunds. A 24h auto-release stops funds locking forever.
 - **Relayer abuse** — the relayer can only call `payByNameWithAuthorization`
-  on one checkout; the signature covers amount + recipient + paymentId-bound
-  nonce, so it can't change the payment; per-IP rate limit + daily cap.
+  on one checkout; the EIP-3009 nonce is bound to **(payer, resolved payee
+  address, paymentId)**, so swapping the payee name invalidates the signature
+  on-chain — the relayer cannot redirect a gasless payment (audit fix, 7 Des
+  2026; the pre-fix nonce was bound only to `paymentId`). Per-IP rate limit +
+  daily cap. See [SECURITY.md](SECURITY.md).
 - **Runaway spend** — per-tx cap + daily cap per payer; allowlist is
-  admin-controlled and revocable; `paymentId` replay is rejected on-chain.
+  admin-controlled and revocable; `paymentId` replay is rejected on-chain
+  (uniqueness is per payer). Refunding a held escrow credits the daily-cap
+  budget back; a revoked name cannot be re-listed by replaying its old
+  registration signature (single-use nonce per owner).
 - **What this is NOT** — verification badges are admin-attested, not
   cryptographic identity; caps are per-payer, not per-device; the registry's
   distance-1 scan is O(names) and fits a payee directory, not a global ENS.
+  Full audit record: [SECURITY.md](SECURITY.md).
 
 ## Credits & license
 

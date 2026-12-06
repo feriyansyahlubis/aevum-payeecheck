@@ -58,7 +58,7 @@ contract AevumForkTest is Test {
             )
         );
         bytes32 structHash =
-            keccak256(abi.encode(registry.REGISTER_TYPEHASH(), keccak256(bytes(name)), owner));
+            keccak256(abi.encode(registry.REGISTER_TYPEHASH(), keccak256(bytes(name)), owner, registry.nonces(owner)));
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator, structHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
         return abi.encodePacked(r, s, v);
@@ -91,7 +91,7 @@ contract AevumForkTest is Test {
         registry.register("kopi-senja", merchant, _signRegister(merchantPk, "kopi-senja", merchant));
         checkout.setAllowlisted(merchant, true);
         bytes32 paymentId = keccak256("fork-gasless-1");
-        bytes32 nonce = checkout.authorizationNonce(paymentId);
+        bytes32 nonce = checkout.authorizationNonce(payer, merchant, paymentId);
         bytes32 domainSeparator = token.DOMAIN_SEPARATOR();
         bytes32 structHash = keccak256(
             abi.encode(

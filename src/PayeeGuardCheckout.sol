@@ -51,6 +51,7 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
         address payee;
         uint256 amount;
         uint64 createdAt;
+        uint64 day; // UTC day the payment counted against the payer's daily cap
         EscrowStatus status;
     }
 
@@ -65,7 +66,10 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
     mapping(address payer => mapping(address payee => bool)) public hasPaidBefore;
     mapping(address payer => mapping(uint256 day => uint256 spent)) public spentToday;
     mapping(bytes32 escrowId => Escrow) public escrows;
-    mapping(bytes32 paymentId => bool) public paymentUsed;
+    // paymentId uniqueness is per payer (not global): two different payers
+    // must be able to use the same id, and one payer squatting another's id
+    // must be impossible.
+    mapping(address payer => mapping(bytes32 paymentId => bool)) public paymentUsed;
 
     event PaymentSettled(
         bytes32 indexed paymentId, address indexed payer, address indexed payee, uint256 amount, bool gasless
@@ -127,13 +131,16 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
     {
         (address payee,, bool exists) = registry.resolve(name);
         if (!exists) revert UnknownPayee(name);
-        _checkPayment(msg.sender, amount, paymentId);
+        uint64 day = _checkPayment(msg.sender, amount, paymentId);
         token.safeTransferFrom(msg.sender, address(this), amount);
-        _settleOrEscrow(msg.sender, payee, amount, paymentId, false);
+        _settleOrEscrow(msg.sender, payee, amount, paymentId, day, false);
     }
 
     /// @notice Gasless pay: `from` signed an EIP-3009 ReceiveWithAuthorization
-    ///         with `to` = this contract and nonce = authorizationNonce(paymentId).
+    ///         with `to` = this contract and nonce = authorizationNonce(from,
+    ///         payee, paymentId). The nonce binds the RESOLVED payee address,
+    ///         so a relayer (or mempool front-runner) cannot substitute a
+    ///         different name: the signature commits to who is actually paid.
     ///         Anyone may submit it; `from` needs no tQDAY gas.
     function payByNameWithAuthorization(
         string calldata name,
@@ -148,16 +155,43 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
     ) external nonReentrant {
         (address payee,, bool exists) = registry.resolve(name);
         if (!exists) revert UnknownPayee(name);
-        _checkPayment(from, amount, paymentId);
-        IERC3009(address(token)).receiveWithAuthorization(
-            from, address(this), amount, validAfter, validBefore, authorizationNonce(paymentId), v, r, s
-        );
-        _settleOrEscrow(from, payee, amount, paymentId, true);
+        uint64 day = _checkPayment(from, amount, paymentId);
+        _pullWithAuthorization(from, payee, amount, paymentId, validAfter, validBefore, v, r, s);
+        _settleOrEscrow(from, payee, amount, paymentId, day, true);
     }
 
-    /// @notice The EIP-3009 nonce a payer must sign to pay `paymentId` gaslessly.
-    function authorizationNonce(bytes32 paymentId) public view returns (bytes32) {
-        return keccak256(abi.encode(address(this), paymentId));
+    /// @notice Pull `amount` from `from` via the token's EIP-3009
+    ///         `receiveWithAuthorization`, using the payee-bound nonce.
+    ///         Split out of `payByNameWithAuthorization` so the outer
+    ///         function stays under solc's stack limit.
+    function _pullWithAuthorization(
+        address from,
+        address payee,
+        uint256 amount,
+        bytes32 paymentId,
+        uint256 validAfter,
+        uint256 validBefore,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
+    ) internal {
+        bytes32 nonce = authorizationNonce(from, payee, paymentId);
+        IERC3009(address(token)).receiveWithAuthorization(
+            from, address(this), amount, validAfter, validBefore, nonce, v, r, s
+        );
+    }
+
+    /// @notice The EIP-3009 nonce a payer must sign to pay `paymentId` to
+    ///         `payee` gaslessly. Binds (this contract, payer, payee,
+    ///         paymentId): the signed authorization is only valid for the
+    ///         exact payee the payer checked — substituting another name
+    ///         changes the nonce and the token rejects the signature.
+    function authorizationNonce(address from, address payee, bytes32 paymentId)
+        public
+        view
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(address(this), from, payee, paymentId));
     }
 
     // ---- escrow ----
@@ -186,13 +220,16 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
         emit EscrowReleased(escrowId, e.payee, e.amount);
     }
 
-    /// @notice The payer refunds a held first payment to themselves.
+    /// @notice The payer refunds a held first payment to themselves. The
+    ///         refunded amount is credited back to the payer's daily-cap
+    ///         budget for the day the payment was made.
     function refundEscrow(bytes32 escrowId) external nonReentrant {
         Escrow storage e = escrows[escrowId];
         if (e.status == EscrowStatus.None) revert EscrowNotFound(escrowId);
         if (e.status != EscrowStatus.Held) revert EscrowNotHeld(escrowId);
         if (msg.sender != e.payer) revert NotEscrowPayer();
         e.status = EscrowStatus.Refunded;
+        spentToday[e.payer][e.day] -= e.amount;
         token.safeTransfer(e.payer, e.amount);
         emit EscrowRefunded(escrowId, e.payer, e.amount);
     }
@@ -207,14 +244,17 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
 
     // ---- internal ----
 
-    function _checkPayment(address payer, uint256 amount, bytes32 paymentId) internal {
+    function _checkPayment(address payer, uint256 amount, bytes32 paymentId)
+        internal
+        returns (uint64 day)
+    {
         if (amount == 0) revert ZeroAmount();
-        if (paymentUsed[paymentId]) revert PaymentAlreadyUsed(paymentId);
+        if (paymentUsed[payer][paymentId]) revert PaymentAlreadyUsed(paymentId);
         if (amount > maxPerTx) revert ExceedsPerTxCap(amount, maxPerTx);
-        uint256 day = block.timestamp / 1 days;
+        day = uint64(block.timestamp / 1 days);
         uint256 spent = spentToday[payer][day] + amount;
         if (spent > dailyCap) revert ExceedsDailyCap(spent, dailyCap);
-        paymentUsed[paymentId] = true;
+        paymentUsed[payer][paymentId] = true;
         spentToday[payer][day] = spent;
     }
 
@@ -223,6 +263,7 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
         address payee,
         uint256 amount,
         bytes32 paymentId,
+        uint64 day,
         bool gasless
     ) internal {
         if (allowlisted[payee] || hasPaidBefore[payer][payee]) {
@@ -236,6 +277,7 @@ contract PayeeGuardCheckout is Ownable, ReentrancyGuard {
                 payee: payee,
                 amount: amount,
                 createdAt: uint64(block.timestamp),
+                day: day,
                 status: EscrowStatus.Held
             });
             emit PaymentEscrowed(escrowId, paymentId, payer, payee, amount);

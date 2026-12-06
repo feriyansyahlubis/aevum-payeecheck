@@ -5,9 +5,12 @@
 //
 // Rails (same pattern as the Aevum starter kit relayer):
 //  - only calls payByNameWithAuthorization on the configured checkout
-//  - the signed amount / payee name / paymentId come from the payer's signature
-//    and cannot be altered by the relayer (the EIP-3009 nonce is bound to the
-//    paymentId, the signature covers amount + recipient contract)
+//  - the relayer CANNOT substitute a different payee: the signed EIP-3009
+//    authorization uses nonce = authorizationNonce(from, payee, paymentId),
+//    which commits to the resolved payee address. Swapping `name` changes
+//    the nonce, so the token rejects the signature on-chain. (Audit fix A,
+//    7 Des 2026 — the pre-fix nonce was bound only to paymentId, and a
+//    malicious relayer COULD redirect the payment. See SECURITY.md.)
 //  - per-IP rate limit (10 req/min) + daily relay cap via env, to stop draining
 //    the relayer's tQDAY
 //  - refuses to run on mainnet: chain id must be 44005 (Aevum testnet)
