@@ -56,17 +56,21 @@ honest head-to-head.
 
 ## Contracts (deployed on Aevum testnet 44005)
 
-> Status 7 Dec 2026: contracts are built and fully tested locally (see below).
-> Testnet deployment is **pending a testnet wallet + faucet claim** (see the
-> event STATUS.md in the build workspace). Fill the addresses here once deployed.
+> Status 8 Dec 2026: **DEPLOYED** on Aevum testnet 44005 (block 5196922).
+> Deployer (VM wallet): `0x6f53af1911d9582354324489775bdBae0A970b27`.
+> Deploy txs: registry
+> [`0x99e2c7622ff52e92cf73591446568f428e2d20a547d984e6c70f66ea43caa372`](https://explorer-test.qday.info/tx/0x99e2c7622ff52e92cf73591446568f428e2d20a547d984e6c70f66ea43caa372),
+> checkout
+> [`0x5429b2c24effdd4b948aa4b07f22fa972abd8131094f087b2f7527a21b7d2586`](https://explorer-test.qday.info/tx/0x5429b2c24effdd4b948aa4b07f22fa972abd8131094f087b2f7527a21b7d2586).
+> Both contracts source-verified on Blockscout (see below).
 
 | Contract | Address | Explorer |
 |---|---|---|
-| PayeeRegistry | _TBD_ | _TBD_ |
-| PayeeGuardCheckout | _TBD_ | _TBD_ |
+| PayeeRegistry | `0xbC8a7bEd43FA33bc41881fb569275BDDA6ed37d9` | [explorer](https://explorer-test.qday.info/address/0xbC8a7bEd43FA33bc41881fb569275BDDA6ed37d9) |
+| PayeeGuardCheckout | `0x9d3483D50DaE4ff6E73Ee74E04f91aB23CB445fa` | [explorer](https://explorer-test.qday.info/address/0x9d3483D50DaE4ff6E73Ee74E04f91aB23CB445fa) |
 | tUSD8 (official) | `0x456569838f1d43009A91ebA4263147Afd7233483` | [explorer](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) |
 
-Deployed from commit: _TBD_ (exact commit link added on deploy).
+Deployed from commit: [`c53df33`](https://github.com/feriyansyahlubis/aevum-payeecheck/commit/c53df33) (P1: adversarial corpus + audit fixes).
 
 Default caps at deploy: max 100 tUSD8 per tx, 500 tUSD8 per payer per day
 (override with `MAX_PER_TX` / `DAILY_CAP` env, whole tUSD8 units).
@@ -118,13 +122,47 @@ Aevum quirks handled: EVM version **Shanghai** (no Cancun opcodes),
 **legacy (type 0)** transactions, HTTPS-only RPC (no WebSocket — the UI polls
 and reads events with chunked `eth_getLogs`, max 1,000 blocks per call), and
 the explorer can't verify contracts yet, so addresses + exact commit + tx
-hashes are recorded here instead.
+hashes are recorded here instead. (Correction, 8 Dec 2026: source
+verification was attempted via Blockscout on deploy — **verified** for both
+contracts:
+[PayeeRegistry](https://explorer-test.qday.info/address/0xbC8a7bEd43FA33bc41881fb569275BDDA6ed37d9)
+and
+[PayeeGuardCheckout](https://explorer-test.qday.info/address/0x9d3483D50DaE4ff6E73Ee74E04f91aB23CB445fa).
+The starter-kit docs say the explorer cannot verify contracts, while another
+entrant (Parapet) reports Blockscout verification works; the outcome above is
+what actually happened for this repo. Either way, addresses + exact commit +
+tx hashes are recorded here as the primary evidence.)
 
 ## Demo
 
 See [DEMO.md](DEMO.md) — 4-minute live script (typo blocked → verified payee
 paid gasless → first payment escrowed → released), plus the fallback video plan.
 Judging-criteria mapping: [JUDGING.md](JUDGING.md).
+
+### Demo transactions (live, 8 Dec 2026 — small demo, 5 tUSD8 faucet budget)
+
+Payer: VM wallet `0x6f53af1911d9582354324489775bdBae0A970b27`. Merchant:
+fresh testnet-only wallet `0x59688706F062F6c3139a1577B5A95379Ab6E924c`
+(registered name `kopi-senja`, marked VERIFIED). Full flow in
+[`script/DemoSmall.s.sol`](script/DemoSmall.s.sol); revert demos via `cast send`
+with `--gas-limit` (the node refuses `eth_estimateGas` on reverting calls).
+
+| Step | Result | Tx |
+|---|---|---|
+| Register `kopi-senja` → merchant | ✅ success | [0x9e8082…fdd8a](https://explorer-test.qday.info/tx/0x9e808262d17ba34eb85487d3932b7d0363280d2ea9c99f80b64edba7ec7fdd8a) |
+| `setVerified("kopi-senja", true)` | ✅ success | [0xa8effc…2fbb](https://explorer-test.qday.info/tx/0xa8effc52bef79b3b1e29ccd25a8dd96c16e9282988321481a0a67497a79c2fbb) |
+| Squat-register `kopi_senja` | ⛔ reverts `SkeletonTaken("kopi-senja")` (status 0, block 5197208) | [0xccd0d4…9dcbe](https://explorer-test.qday.info/tx/0xccd0d4206851a5d971eab310ba35a577ec256d5c15fae177fc35cf0cfa89dcbe) |
+| Typo-register `kopi-senjx` | ⛔ reverts `TooSimilar("kopi-senja")` (status 0, block 5197214) | [0x7853b1…73229](https://explorer-test.qday.info/tx/0x7853b14c4ecac33431894967cfa78de68b4017c55608921b4a0d77edf4d73229) |
+| Pay mistyped name `kopi_senja` 2 tUSD8 | ⛔ reverts `UnknownPayee("kopi_senja")` (status 0, block 5197220) | [0xc60dde…b1a0](https://explorer-test.qday.info/tx/0xc60dde97024ff07aea8543acb62bb702ccc231a927d011683bf44ae39de1b1a0) |
+| Approve checkout 4 tUSD8 | ✅ success | [0xf1b163…569d8f](https://explorer-test.qday.info/tx/0xf1b16335a1e7a07e2c465a800065fbe72d423b0a0588fb09d4ed00a9d1569d8f) |
+| First pay 2 tUSD8 → escrowed (merchant 0, checkout holds 2) | ✅ success | [0x469749…2f97](https://explorer-test.qday.info/tx/0x4697492c331af87702b05e537b0ad38fc054079eee40bc0fdb5ed8871cfc2f97) |
+| Release escrow → merchant 2 tUSD8 | ✅ success | [0x6a9560…7f036e](https://explorer-test.qday.info/tx/0x6a95603b16fea74d15a2258e40d35cce94a961f6564d75f1eacb6db77f7f036e) |
+| Gasless pay 2 tUSD8 (EIP-3009, payer signs, VM wallet relays) | ✅ success, settles instantly | [0x2f21b7…f5011](https://explorer-test.qday.info/tx/0x2f21b7f1d5c0b480c74e0fc98663ee0abafa192c9f0f2e22a6514a38989f5011) |
+
+End state: merchant **4 tUSD8**, payer **1 tUSD8** left, checkout **0**.
+Note: payer and merchant are two different wallets, but both are
+testnet-only wallets controlled by the team for this small demo (the full
+DEMO.md flow with a separate human merchant is for Demo Day).
 
 ## Threat model (short)
 
