@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PayeeCheck — Confirmation of Payee on Aevum</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#f1f5f9; --muted:#94a3b8; --accent:#22d3ee; --ok:#4ade80; --warn:#facc15; --bad:#f87171; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:28px; margin:8px 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border-radius:12px; padding:18px; margin:14px 0; }
+  .card h2 { font-size:17px; margin:0 0 10px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #334155; background:#0f172a; color:var(--text); font-size:15px; }
+  button { background:var(--accent); color:#082f49; border:0; border-radius:8px; padding:10px 16px; font-weight:700; cursor:pointer; margin-top:12px; }
+  button.secondary { background:#334155; color:var(--text); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+  .ok { background:#14532d; color:var(--ok); }
+  .warn { background:#713f12; color:var(--warn); }
+  .bad { background:#7f1d1d; color:var(--bad); }
+  .muted { color:var(--muted); font-size:13px; }
+  #log { white-space:pre-wrap; font-size:13px; background:#020617; border-radius:8px; padding:12px; min-height:60px; }
+  a { color:var(--accent); }
+  code { background:#020617; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PayeeCheck</h1>
+  <p class="sub">Confirmation of Payee + gasless stablecoin payments on QDay Aevum Testnet (chain 44005, tUSD8).</p>
+
+  <div class="card">
+    <div class="row">
+      <button id="connectBtn">Connect wallet</button>
+      <span id="accountLine" class="muted" style="align-self:center">Not connected</span>
+    </div>
+    <p class="muted" id="configLine"></p>
+  </div>
+
+  <div class="card">
+    <h2>1 · Check a payee</h2>
+    <label for="checkName">Payee name (e.g. kopi-senja)</label>
+    <input id="checkName" placeholder="kopi-senja" autocomplete="off" />
+    <div class="row">
+      <button id="checkBtn">Check name</button>
+    </div>
+    <div id="checkResult" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Register your name</h2>
+    <p class="muted">Claim a name for your own address. You sign an EIP-712 message — only your address can claim it. Names are 3–32 chars, lowercase letters, digits, <code>-</code> and <code>_</code>.</p>
+    <label for="regName">Name to register</label>
+    <input id="regName" placeholder="toko-saya" autocomplete="off" />
+    <button id="registerBtn">Register (sign only, then 1 tx)</button>
+  </div>
+
+  <div class="card">
+    <h2>3 · Pay by name</h2>
+    <label for="payName">Payee name</label>
+    <input id="payName" placeholder="kopi-senja" autocomplete="off" />
+    <label for="payAmount">Amount (tUSD8)</label>
+    <input id="payAmount" type="number" min="0" step="0.000001" placeholder="12.5" />
+    <label for="payOrder">Payment ID (any unique label, e.g. order-123)</label>
+    <input id="payOrder" placeholder="order-123" autocomplete="off" />
+    <div class="row">
+      <button id="payBtn">Pay (approve + pay)</button>
+      <button id="gaslessBtn" class="secondary">Pay gasless (sign + relay)</button>
+    </div>
+    <p class="muted">First payment to a new payee is held in escrow until you release it (section 4). Allowlisted or already-paid payees settle instantly. Per-tx and daily caps are enforced on-chain.</p>
+    <div id="payResult" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>4 · My escrows</h2>
+    <p class="muted">First payments you made that are still held. Release them once you confirmed the payee, or refund yourself.</p>
+    <button id="refreshEscrowsBtn" class="secondary">Refresh</button>
+    <div id="escrowList" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Activity</h2>
+    <div id="log">Ready.</div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script src="./config.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
